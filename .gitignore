@@ -1,0 +1,4 @@
+*.txt
+*.docx
+.DS_Store
+Thumbs.db
