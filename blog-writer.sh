@@ -39,14 +39,15 @@ print(count)
 " 2>/dev/null || echo "?"
 }
 
-count_keyword() {
+count_fixed() {
   # -F: fixed string (특수문자 regex 해석 방지)
-  echo "$1" | grep -F -o "$2" 2>/dev/null | wc -l | tr -d ' '
+  # 0건이면 grep이 1을 반환해 pipefail+set -e로 스크립트가 종료되므로 || true 필요
+  { echo "$1" | grep -F -o "$2" 2>/dev/null || true; } | wc -l | tr -d ' '
 }
 
-count_photos() {
-  echo "$1" | grep -F -o "(사진)" 2>/dev/null | wc -l | tr -d ' '
-}
+count_keyword() { count_fixed "$1" "$2"; }
+count_photos()  { count_fixed "$1" "(사진)"; }
+count_todo()    { count_fixed "$1" "[확인 필요]"; }
 
 # ── 배너 ───────────────────────────────
 
@@ -115,6 +116,7 @@ ask "추가 정보 — 영업시간·가격 등 (없으면 엔터): " EXTRA
 echo ""
 echo -e "  ${YELLOW}개인 경험을 입력하세요.${RESET}"
 echo -e "  ${CYAN}(입력 후 빈 줄 + 엔터로 완료 / 없으면 바로 엔터)${RESET}"
+echo -e "  ${CYAN}(경험이 없으면 체험 후기 대신 '방문 전 정리' 글로 작성됩니다)${RESET}"
 echo ""
 
 EXPERIENCE=""
@@ -122,6 +124,21 @@ while IFS= read -r line < /dev/tty; do
   [[ -z "$line" ]] && break
   EXPERIENCE+="$line"$'\n'
 done
+
+echo ""
+echo -e "  ${YELLOW}이 글과 업체의 관계를 확인합니다.${RESET}"
+echo -e "  ${CYAN}협찬·대가(무료 제공, 할인, 원고료 등), 자사·지인·가족·고용 관계 포함${RESET}"
+while true; do
+  ask "해당 관계가 있나요? (y/n): " REL_CHOICE
+  [[ "$REL_CHOICE" =~ ^[YyNn]$ ]] && break
+  echo -e "  ${YELLOW}y 또는 n으로 입력해주세요.${RESET}"
+done
+
+RELATION=""
+if [[ "$REL_CHOICE" =~ ^[Yy]$ ]]; then
+  ask "관계 내용 (예: 업체로부터 식사 무료 제공): " RELATION
+  RELATION="${RELATION:-업체와 경제적 이해관계 있음 (구체 내용 미입력)}"
+fi
 
 echo ""
 ask "결과를 파일로 저장할까요? (y/n): " SAVE_CHOICE
@@ -161,8 +178,23 @@ else
 
 ## 참고사항
 개인 경험 정보 없음.
-'${NAME}'에 대한 일반적인 특징과 장점을 바탕으로
-마치 직접 방문/사용한 것처럼 자연스럽게 작성해주세요."
+직접 방문·사용한 것처럼 쓰지 마세요.
+맛·향·분위기·동행인 등 1인칭 체험 묘사를 넣지 말고,
+제공된 정보만으로 '방문 전 정리'형 안내 글로 작성하세요.
+제공되지 않은 사실은 지어내지 말고 [확인 필요]로 남기세요."
+fi
+
+if [[ -n "$RELATION" ]]; then
+  PROMPT+="
+
+## 경제적 이해관계 (표시 필수)
+${RELATION}
+제목 또는 본문 첫 줄에 이 관계를 명확히 밝혀주세요."
+else
+  PROMPT+="
+
+## 경제적 이해관계
+없음 (작성자 확인)"
 fi
 
 # ── Claude 호출 ────────────────────────
@@ -246,6 +278,14 @@ if [[ "$PHOTOS" -ge "$PHOTO_MIN" ]] 2>/dev/null; then
   echo -e "  사진 마커:   ${GREEN}${BOLD}${PHOTOS}개 ✅${RESET}"
 else
   echo -e "  사진 마커:   ${YELLOW}${BOLD}${PHOTOS}개 ⚠️  (${PHOTO_MIN}개 이상 필요)${RESET}"
+fi
+
+# 확인 필요 항목 (입력에 없어 비워둔 사실)
+TODO_COUNT=$(count_todo "$BLOG_BODY")
+if [[ "$TODO_COUNT" -gt 0 ]] 2>/dev/null; then
+  echo -e "  확인 필요:   ${YELLOW}${BOLD}${TODO_COUNT}곳 ⚠️  (게시 전 직접 채우세요)${RESET}"
+else
+  echo -e "  확인 필요:   ${GREEN}${BOLD}0곳 ✅${RESET}"
 fi
 
 print_line
